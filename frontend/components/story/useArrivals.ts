@@ -30,5 +30,5 @@ export function useArrivals(items: TimelineItem[]): Arrived[] {
 }
 
 function keyOf(item: TimelineItem): string {
-  return `${item.time}|${item.source}|${item.type}|${item.session_id ?? item.from ?? ""}|${item.publisher ?? ""}`;
+  return item.event_id ?? `${item.time}|${item.source}|${item.type}|${item.session_id ?? item.from ?? ""}|${item.publisher ?? ""}`;
 }
