@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Live, TimelineItem } from "@/lib/api";
 import { makeLayout, onRoad, Point } from "./cityLayout";
 import { BATCH_MS, EMPTY_YARD, forkliftAt, planYard, Trip, tripOf, truckAt, YardFacts } from "./forklifts";
+import { depotSpot, truckPad } from "./depots";
 import { dockSlots } from "./siteRules";
 import { bayAt, doorSpot, doorX, lineSpot, palletSpot, rackSpot, TRUCK_REAR_Z, YARD_ROADS } from "./yard";
 
@@ -18,6 +19,8 @@ const live = {
   ],
   docks: { inbound: [{ commitment_id: "c1", sku: "PCB", quantity: "30", status: "COMMITTED", arrival_day: "2026-11-10" }],
     outbound: [{ order_ref: "ord1", sku: "PHONE-P", quantity: "100", delivery_day: "2026-11-10" }] },
+  suppliers: [{ id: "s1", name: "Board Works" }, { id: "s2", name: "Silicon Parts" }],
+  supplier_deliveries: [{ leg_id: "leg1", supplier_id: "s2", sku: "PCB", quantity: "30", delivery_date: "2026-11-10", state: "RECEIVED" }],
 } as unknown as Live;
 const names = { pcb: "PCB", chip: "CHIP", phone: "PHONE-P" };
 const facts: YardFacts = { live, names, slots: dockSlots(live.docks).slots };
@@ -30,6 +33,11 @@ describe("tripOf (FE-52)", () => {
   it("receives at the inbound door of that delivery and stores it in the rack of the item's zone", () => {
     const t = tripOf(ev("MaterialReceived", { item_id: "pcb", quantity: "30" }), facts)!;
     expect(t).toMatchObject({ kind: "receive", from: doorSpot(0, doors), to: rackSpot(0), load: "30 PCB", truck: { door: 0, dir: "in" } });
+  });
+
+  it("drives the received delivery's truck from its own supplier's depot (FE-27)", () => {
+    const t = tripOf(ev("MaterialReceived", { leg_id: "leg1", item_id: "pcb", quantity: "30" }), facts)!;
+    expect(t.truck).toMatchObject({ from: truckPad(depotSpot(1)!), label: "Silicon Parts", supplier: "s2" });
   });
 
   it("issues from the first component's pallet to the line of the production order, carrying every issued component", () => {
