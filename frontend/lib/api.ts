@@ -49,7 +49,9 @@ export type Live = {
   clock: { day: string; hour: number; shift: [number, number]; status: "PAUSED" | "RUNNING";
     waiting: Record<string, number>; pause_reason: string | null };
   ai_enabled: boolean;
-  workers: { code: string; name: string; primary_skill: string; secondary_skills: string[]; absent: boolean }[];
+  workers: { code: string; name: string; primary_skill: string; secondary_skills: string[]; absent: boolean;
+    // HR's assignments of this worker today (FE-28): which production order, in which skill, how many hours
+    assignments: { production_order_id: string; skill: string; hours: string }[] }[];
   run: { id: number; scenario: string; start_day: string } | null;
   kpis: {
     stock_on_hand: string;
@@ -74,11 +76,20 @@ export type Live = {
     open_orders: string[]; inquiry_count: number;
     latest_inquiry: { id: string; stage: string; created_at: string; product: string | null; quantity: string | null } | null }[];
   suppliers: { id: string; name: string }[];
+  // FE-27: committed supplier deliveries from yesterday on, by day (Purchasing's records; RECEIVED from the Warehouse)
+  supplier_deliveries: SupplierDelivery[];
 };
+
+export type SupplierDelivery = { leg_id: string; supplier_id: string; sku: string; quantity: string; delivery_date: string;
+  state: "COMMITTED" | "DELAYED" | "RECEIVED" };
+
+/** One event really handed to one subscriber (FE-17), from `GET /observer/deliveries`. */
+export type Handed = { event_id: string; type: string; publisher: string; subscriber: string; time: string };
 
 export type TimelineItem = {
   time: string;
   source: "event" | "negotiation" | "trigger" | "ai_call" | "failed_work";
+  event_id?: string;  // events only: unique, while several events saved together share one time
   type?: string;
   publisher?: string;
   subscribers?: string[];
