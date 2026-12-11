@@ -95,3 +95,8 @@ def test_a_supplier_delay_moves_the_expected_delivery_and_puts_the_order_at_risk
         assert (risk.payload["reason"], risk.payload["days_late"]) == ("SUPPLIER_DELAY", 2)
         assert risk.payload["estimated_delivery_day"] == (due + timedelta(days=2)).isoformat()
         assert plans.get_order_plan(db, "SA-S2")["status"] == "COMMITTED"  # nothing changed without the customer
+
+    # the observer shows the delivery at its supplier's depot as delayed (FE-27)
+    shown = [d for d in client.get("/observer/live").json()["supplier_deliveries"] if d["leg_id"] == str(leg.id)]
+    assert [(d["supplier_id"], d["state"], d["delivery_date"]) for d in shown] == [
+        (str(leg.supplier_id), "DELAYED", late.isoformat())]
