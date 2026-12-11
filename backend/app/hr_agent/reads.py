@@ -39,10 +39,18 @@ def commitments_for(db: DbSession, production_order_id: str) -> list[dict]:
 
 
 def workers(db: DbSession, day: date) -> list[dict]:
-    """Every worker with skills and whether an absence covers `day` (the observer shows absent workers)."""
+    """Every worker with skills, whether an absence covers `day`, and its assignments that day (production order,
+    skill, hours; FE-28): the observer shows absent workers and where the assigned ones work."""
     absent = set(db.scalars(select(Absence.worker_id).where(Absence.first_day <= day, Absence.last_day >= day)))
+    assigned: dict = {}
+    for a, c in db.execute(select(Assignment, Commitment).join(Commitment, Commitment.id == Assignment.commitment_id)
+                           .where(Assignment.day == day, Assignment.status.in_(("PLANNED", "WORKED")))
+                           .order_by(Assignment.worker_id, Commitment.created_at)):
+        assigned.setdefault(a.worker_id, []).append(
+            {"production_order_id": c.production_order_ref, "skill": c.skill, "hours": str(a.hours)})
     return [{"code": w.code, "name": w.display_name, "primary_skill": w.primary_skill,
-             "secondary_skills": w.secondary_skills or [], "absent": w.id in absent}
+             "secondary_skills": w.secondary_skills or [], "absent": w.id in absent,
+             "assignments": assigned.get(w.id, [])}
             for w in db.scalars(select(Worker).order_by(Worker.code))]
 
 
