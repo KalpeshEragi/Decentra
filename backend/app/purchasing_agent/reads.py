@@ -51,3 +51,18 @@ def next_committed_delivery(db: Session, sku: str, from_day) -> dict | None:
         SupplierItem.sku == sku, PurchaseRequisition.status == LegStatus.COMMITTED,
         PurchaseRequisition.agreed_delivery_date >= from_day).order_by(PurchaseRequisition.agreed_delivery_date))
     return {"leg_id": str(leg.id), "delivery_date": leg.agreed_delivery_date.isoformat()} if leg else None
+
+
+def committed_deliveries(db: Session, from_day) -> list[dict]:
+    """Every committed supplier delivery due on `from_day` or later, by day: which supplier brings how much of which
+    item when. The observer draws each one leaving its supplier's depot (FE-27)."""
+    from app.purchasing_agent.models import LegStatus, ProcurementRequest, PurchaseRequisition
+
+    rows = db.execute(select(PurchaseRequisition, SupplierItem.sku).join(
+        ProcurementRequest, ProcurementRequest.id == PurchaseRequisition.procurement_request_id).join(
+        SupplierItem, SupplierItem.id == ProcurementRequest.item_id).where(
+        PurchaseRequisition.status == LegStatus.COMMITTED, PurchaseRequisition.agreed_delivery_date >= from_day)
+        .order_by(PurchaseRequisition.agreed_delivery_date, PurchaseRequisition.id)).all()
+    return [{"leg_id": str(leg.id), "supplier_id": str(leg.supplier_id), "sku": sku,
+             "quantity": str(leg.agreed_quantity), "delivery_date": leg.agreed_delivery_date.isoformat()}
+            for leg, sku in rows]
