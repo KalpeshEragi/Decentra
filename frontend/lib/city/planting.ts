@@ -9,7 +9,7 @@ import { CORE, FACTORY_PLOT, GATE, HIGHWAY_Z, inRect, Layout, onRoad, PARKS, PLA
 /** What grows: the campus oak and the low plants. */
 export type PlantKind = "oak" | "bush" | "hedge" | "flowers" | "grass";
 /** One plant: where (y = the height it stands on, 0 = ground), its size, and its heading (radians about y). */
-export type Plant = { kind: PlantKind; x: number; z: number; s: number; rot: number; y?: number };
+export type Plant = { kind: PlantKind; x: number; z: number; s: number; rot: number; y?: number; noShadow?: boolean };
 
 /** A small seeded random number generator (0..1), so scenery is the same on every load. Any whole-number seed works,
  *  negative ones too (the state starts in 0..233279; for a positive seed the numbers are the same as before). */
@@ -137,6 +137,29 @@ export function campusPlants(L: Layout): Plant[] {
 
   // the customer neighbourhood stays clear of plants (the developer's choice, 2026-11-16)
   return out.filter((p) => !inRect(p.x, p.z, L.hood, HOOD_CLEAR));
+}
+
+/** How far the countryside reaches beyond the fence, the grid its clumps are placed on, and the share of grid cells
+ *  that hold a clump. */
+const COUNTRY_REACH = 240, COUNTRY_CELL = 52, COUNTRY_SHARE = 0.22;
+
+/** Oaks in the countryside outside the City fence, at random as in nature (FE-42; the developer's choice of oaks,
+ *  2026-12-11): clumps of one or two on a fixed grid, each cell's clump seeded by the cell alone, so the trees never
+ *  move; when the City grows, only the ones its new fence covers go. Kept clear of the fence by a few metres. They cast no sun shadow (too many triangles
+ *  for the shadow pass, and far from where the camera looks). */
+export function countryOaks(L: Layout): Plant[] {
+  const out: Plant[] = [], [x0, z0, x1, z1] = L.city;
+  const first = (v: number) => Math.floor((v - COUNTRY_REACH) / COUNTRY_CELL), last = (v: number) => Math.ceil((v + COUNTRY_REACH) / COUNTRY_CELL);
+  for (let i = first(x0); i <= last(x1); i++) for (let j = first(z0); j <= last(z1); j++) {
+    const r = seeded(i * 7919 + j * 104729);
+    if (r() > COUNTRY_SHARE) continue;
+    const cx = (i + r()) * COUNTRY_CELL, cz = (j + r()) * COUNTRY_CELL, n = 1 + Math.floor(r() * 2);
+    for (let k = 0; k < n; k++) {
+      const x = cx + (r() - 0.5) * 16, z = cz + (r() - 0.5) * 16, s = 0.8 + r() * 0.5, rot = r() * Math.PI * 2;
+      if (!inRect(x, z, L.city, 8) && inRect(x, z, L.city, COUNTRY_REACH)) out.push({ kind: "oak", x, z, s, rot, noShadow: true });
+    }
+  }
+  return out;
 }
 
 /** Street lamps: around the Town Square, along the highway, the south edge, the main north–south roads and the
