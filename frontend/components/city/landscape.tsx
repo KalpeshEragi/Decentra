@@ -11,7 +11,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { CORE, GATE, inRect, Layout, PARKS, PLAZA, PLOTS, Rect, SUPPLIER_PLOTS } from "@/lib/city/cityLayout";
-import { campusPlants, grassGround, LampSpot, lampSpots, PARK_CIRCLE_R, PARK_CIRCLE_TOP, Plant, PlantKind, seeded } from "@/lib/city/planting";
+import { campusPlants, countryOaks, grassGround, LampSpot, lampSpots, PARK_CIRCLE_R, PARK_CIRCLE_TOP, Plant, PlantKind, seeded } from "@/lib/city/planting";
 import { Block, PALETTE, signTexture, useCity } from "./kit";
 import { useLampGlow, useNightGlow } from "./lighting";
 import { ModelName, ModelSlot, Part, useModelParts } from "./models";
@@ -249,8 +249,8 @@ function PlantModels() {
   const { layout } = useCity();
   const groups = useMemo(() => {
     const out = new Map<string, { model: ModelName; shadow: boolean; plants: Plant[] }>();
-    for (const p of campusPlants(layout)) {
-      const model = MODEL[p.kind], shadow = !NO_SHADOW.has(p.kind), key = `${model}|${shadow}`;
+    for (const p of [...campusPlants(layout), ...countryOaks(layout)]) {
+      const model = MODEL[p.kind], shadow = !NO_SHADOW.has(p.kind) && !p.noShadow, key = `${model}|${shadow}`;
       if (!out.has(key)) out.set(key, { model, shadow, plants: [] });
       out.get(key)!.plants.push(p);
     }
