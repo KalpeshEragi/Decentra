@@ -60,6 +60,15 @@ def deliveries_on(db: DbSession, day: date) -> list[dict]:
                                                               SpaceCommitment.arrival_day == day))]
 
 
+def received_deliveries(db: DbSession, leg_ids: list[str]) -> set[str]:
+    """Which of these supplier deliveries (by Purchasing's delivery id) the Warehouse has received."""
+    if not leg_ids:
+        return set()
+    return set(db.scalars(select(SpaceCommitment.negotiation_id).where(
+        SpaceCommitment.kind == "DELIVERY", SpaceCommitment.status == "RECEIVED",
+        SpaceCommitment.negotiation_id.in_(leg_ids))))
+
+
 def decisions(db: DbSession, after=None, at=None, limit: int | None = None) -> list[dict]:
     """This agent's recorded decisions (QD-3) as timeline rows, for the observer."""
     from app.agent_decisions.record import rows
