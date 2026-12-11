@@ -31,6 +31,12 @@ def timeline(after: datetime | None = None, case: str | None = None, db: Session
     return views.timeline(db, after, case)
 
 
+@router.get("/deliveries")
+def deliveries(after: datetime | None = None, db: Session = Depends(get_db)) -> dict:
+    """Events really delivered to each subscriber, in delivery order (FE-17); poll with the returned `next`."""
+    return views.deliveries(db, after)
+
+
 @router.get("/factory-state")
 def factory_state(day: date | None = None, db: Session = Depends(get_db)) -> dict:
     return views.factory_state(db, day or today(db))
