@@ -30,15 +30,18 @@ const SITE_GAPS = [{ side: "S" as const, from: 135, to: 165 }, { side: "N" as co
 /** The delivery truck model is life-size (2.8 m wide); drawn a little larger, it fills a 3.8 m dock door. */
 const TRUCK_SCALE = 1.3, TRUCK_REAR = 3.16 * TRUCK_SCALE;
 
-/** A truck (grab3d.com CC0 model, ADR-004) with its rear at local z = 0 and the cab towards +z; `label` on its side;
- *  `lit` (a truck under way): head- and taillights and a beam ahead while the street lamps are on. */
-export function Truck({ at, rot, label, lit = false }: { at: [number, number, number]; rot: number; label?: string; lit?: boolean }) {
+/** A truck (grab3d.com CC0 model, ADR-004) with its rear at local z = 0 and the cab towards +z; `label` on its side, in
+ *  `colour` (a supplier's own, FE-27); `lit` (a truck under way): head- and taillights and a beam ahead while the street
+ *  lamps are on. */
+export function Truck({ at, rot, label, lit = false, colour }: {
+  at: [number, number, number]; rot: number; label?: string; lit?: boolean; colour?: string;
+}) {
   const { kit } = useCity();
   return (
     <group position={at} rotation={[0, rot, 0]}>
       <ModelSlot><ModelMesh name="truck" scale={TRUCK_SCALE} position={[0, 0, TRUCK_REAR]} lit={lit} /></ModelSlot>
       {lit && <HeadlightBeam z={TRUCK_REAR * 2 + 5} w={6} len={10} />}
-      {label && <Sign text={label} color={kit.cab.color.getStyle()} pos={[1.86, 2.3, 2.6]} rot={Math.PI / 2} w={4.4} h={1.1} />}
+      {label && <Sign text={label} color={colour ?? kit.cab.color.getStyle()} pos={[1.86, 2.3, 2.6]} rot={Math.PI / 2} w={4.4} h={1.1} />}
     </group>
   );
 }
