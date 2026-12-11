@@ -6,12 +6,12 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core import work_runner
 from app.events.channel import CATALOGUE
-from app.events.models import Event
+from app.events.models import Event, EventDelivery
 from app.hr_agent import reads as hr
 from app.inventory_agent import reads as inventory
 from app.models.core import Item
@@ -197,6 +197,32 @@ def _event(e: Event) -> dict:
     return {"event_id": str(e.event_id), "type": e.event_type, "publisher": e.publisher,
             "entity": f"{e.entity_type}:{e.entity_id}", "correlation_id": e.correlation_id, "payload": e.payload,
             "subscribers": sorted(subscribers), "time": e.published_at.isoformat()}
+
+
+# -- deliveries (FE-17) ----------------------------------------------------------------------------------------------------
+
+DELIVERY_LIMIT = 300
+HANDED = (work_runner.DONE, work_runner.IGNORED_STALE)
+
+
+def deliveries(db: Session, after: datetime | None = None) -> dict:
+    """Events really handed to a subscriber (its delivery row DONE, or seen and ignored as stale) after `after`, oldest first, from the channel's own
+    delivery records. Poll with the returned `next`. Without `after`: no rows, only a cursor, so a page load replays
+    nothing. A full page ends with a whole group of rows finished at the same time (as the timeline does)."""
+    if after is None:
+        latest = db.scalar(select(func.max(EventDelivery.done_at)).where(EventDelivery.status.in_(HANDED)))
+        return {"items": [], "next": (latest or db.scalar(select(func.now()))).isoformat()}
+    query = (select(EventDelivery, Event).join(Event, Event.event_id == EventDelivery.event_id)
+             .where(EventDelivery.status.in_(HANDED)))
+    rows = db.execute(query.where(EventDelivery.done_at > after)
+                      .order_by(EventDelivery.done_at, EventDelivery.seq).limit(DELIVERY_LIMIT)).all()
+    if len(rows) >= DELIVERY_LIMIT:
+        last = rows[-1][0].done_at
+        rows = [r for r in rows if r[0].done_at != last] + db.execute(
+            query.where(EventDelivery.done_at == last).order_by(EventDelivery.seq)).all()
+    items = [{"event_id": str(e.event_id), "type": e.event_type, "publisher": e.publisher, "subscriber": d.subscriber,
+              "time": d.done_at.isoformat()} for d, e in rows]
+    return {"items": items, "next": items[-1]["time"] if items else after.isoformat()}
 
 
 # -- factory state ------------------------------------------------------------------------------------------------------
