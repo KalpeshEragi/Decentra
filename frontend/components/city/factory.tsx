@@ -2,14 +2,14 @@
 // The Factory Site (FE-47): an open production hall (back wall, columns, open roof beams, chimneys) so the lines can be
 // seen from the high camera. One line per work center in the live data, its light green while an order there has
 // started, amber when orders are planned today, grey when idle. HR's present workers stand at the line of their
-// primary skill; absent workers stand faded at the HR office (FE-28). Pins: green present, red absent. (Blue "assigned
-// today" needs HR's assignments in the live data: issue 05.)
+// primary skill, or, when HR assigned them today, at the line of that work (FE-28); absent workers stand faded at the
+// HR office. Pins: green present and free, blue assigned today, red absent.
 
 import { useMemo } from "react";
 import * as THREE from "three";
 import type { Live } from "@/lib/api";
 import { FACTORY_PLOT } from "@/lib/city/cityLayout";
-import { fmt, workersAt } from "@/lib/city/detail";
+import { fmt, workersAt, workerTone } from "@/lib/city/detail";
 import { officeAt } from "@/lib/city/sites";
 import { lineLight } from "@/lib/city/siteRules";
 import { lineZ as yardLineZ } from "@/lib/city/yard";
@@ -22,7 +22,9 @@ import { PERSON_H, PersonKind, StandingPerson } from "./people";
 const workerKind = (code: string): PersonKind => ([...code].reduce((n, c) => n + c.charCodeAt(0), 0) % 2 ? "woman" : "man");
 
 /** An HR worker: the Casual Man or Woman model (grab3d has no worker) in a yellow hard hat; see-through when absent. */
-function Worker({ at, kind, faded, onPick }: { at: [number, number, number]; kind: PersonKind; faded: boolean; onPick: () => void }) {
+function Worker({ at, kind, faded, pin, onPick }: {
+  at: [number, number, number]; kind: PersonKind; faded: boolean; pin: "red" | "blue" | "green"; onPick: () => void;
+}) {
   const { hover } = useCity();
   const helmet = useMemo(() => new THREE.MeshStandardMaterial({ color: "#f2c230", roughness: 0.5, transparent: faded, opacity: faded ? 0.35 : 1 }), [faded]);
   return (
@@ -30,7 +32,7 @@ function Worker({ at, kind, faded, onPick }: { at: [number, number, number]; kin
       onPointerOver={(e) => { e.stopPropagation(); hover(true); }} onPointerOut={() => hover(false)}>
       <ModelSlot><StandingPerson kind={kind} at={[0, 0, 0]} faded={faded} /></ModelSlot>
       <mesh position={[0, PERSON_H * 0.93, 0]} material={helmet} castShadow={!faded}><sphereGeometry args={[PERSON_H * 0.097, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2]} /></mesh>
-      <MapPin at={[0, PERSON_H - 0.8, 0]} color={faded ? PIN_COLORS.red : PIN_COLORS.green} />
+      <MapPin at={[0, PERSON_H - 0.8, 0]} color={PIN_COLORS[pin]} />
     </group>
   );
 }
@@ -81,15 +83,15 @@ export function FactorySite({ live }: { live: Live | null }) {
               </group>
             </Clickable>
             <Tag at={[cx - (W - 10) / 2 - 3, 3.5, z]} text={l.work_center} sub={`${fmt(l.machine_hours_free)} h free`} maxDist={220} />
-            {workersAt(l.work_center, workers).map((w, k) => (
-              <Worker key={w.code} at={[cx - (W - 10) / 2 + 8 + k * 7, 0.3, z + 2.8]} kind={workerKind(w.code)} faded={false}
+            {workersAt(l.work_center, { workers, lines }).map((w, k) => (
+              <Worker key={w.code} at={[cx - (W - 10) / 2 + 8 + k * 7, 0.3, z + 2.8]} kind={workerKind(w.code)} faded={false} pin={workerTone(w)}
                 onPick={() => select({ kind: "worker", id: w.code, at: [cx, 0, z], label: w.name })} />
             ))}
           </group>
         );
       })}
       {workers.filter((w) => w.absent).map((w, k) => (
-        <Worker key={w.code} at={[hx + 8 + k * 2.5, 0, hz + 16]} kind={workerKind(w.code)} faded
+        <Worker key={w.code} at={[hx + 8 + k * 2.5, 0, hz + 16]} kind={workerKind(w.code)} faded pin="red"
           onPick={() => select({ kind: "worker", id: w.code, at: [hx, 0, hz], label: w.name })} />
       ))}
       <Tag at={[cx, 25, z0 + 6]} text="Factory" sub={`${lines.length} lines`} always />
