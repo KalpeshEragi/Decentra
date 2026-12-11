@@ -1,6 +1,7 @@
 // Live forklifts and dock trucks (FE-52, FE-12, FE-18). One forklift trip per real Warehouse event, carrying the real
 // goods from the event payload to where they are drawn:
-//   MaterialReceived            inbound dock door  -> the rack of the item's zone   (the supplier truck reverses in first)
+//   MaterialReceived            inbound dock door  -> the rack of the item's zone   (the supplier truck drives from its
+//                                                                                   depot and reverses in first, FE-27)
 //   MaterialIssuedToProduction  the item's pallet  -> the line of the production order
 //   FinishedGoodsStored         the order's line   -> the rack of the event's zone
 //   ShipmentDispatched          finished-goods rack -> the outbound door           (then the truck leaves for the customers)
@@ -12,6 +13,7 @@
 import type { Live, TimelineItem } from "@/lib/api";
 import { Point, routeLength, Seg } from "./cityLayout";
 import { pointAlong } from "./customerWalks";
+import { depotOfDelivery, truckPad } from "./depots";
 import { roadRoute } from "./roads";
 import { DockSlot, dockSlots } from "./siteRules";
 import { bayAt, CUSTOMER_EXIT, doorSpot, doorX, FORKLIFTS, lineSpot, MAX_PALLETS, MAX_RACKS, palletSpot, rackSpot,
@@ -19,14 +21,17 @@ import { bayAt, CUSTOMER_EXIT, doorSpot, doorX, FORKLIFTS, lineSpot, MAX_PALLETS
 
 export type TripKind = "receive" | "issue" | "store" | "ship";
 export type Trip = { key: string; kind: TripKind; from: Point; to: Point; load: string;
-  truck?: { door: number; dir: "in" | "out"; label: string } };
+  truck?: { door: number; dir: "in" | "out"; label: string; from?: Point; colour?: string; supplier?: string } };
 export type Leg = { route: Point[]; t0: number; ms: number; load: string | null };
 /** `wait`: ms standing at the start of the route before driving (an outbound truck while it is loaded). */
-export type TruckRun = { key: string; door: number; dir: "in" | "out"; route: Point[]; t0: number; wait: number; ms: number; label: string };
+export type TruckRun = { key: string; door: number; dir: "in" | "out"; route: Point[]; t0: number; wait: number; ms: number; label: string;
+  colour?: string; supplier?: string };
 export type Yard = { fleet: Leg[][]; trucks: TruckRun[] };
 
 export const EMPTY_YARD: Yard = { fleet: Array.from({ length: FORKLIFTS }, () => []), trucks: [] };
 export const BATCH_MS = 15_000, MAX_TRIPS = 12, MIN_TRIP_MS = 4000, MAX_TRIP_MS = 12_000, PAUSE_MS = 400, TRUCK_MS = 4000, STAGGER_MS = 1000;
+/** A supplier truck's drive from its depot: at least TRUCK_MS, at TRUCK_SPEED (m/ms), at most MAX_TRUCK_MS. */
+const TRUCK_SPEED = 0.04, MAX_TRUCK_MS = 9000;
 
 // ---- from an event to a trip ----------------------------------------------------------------------------------------
 
@@ -52,14 +57,16 @@ function lineOf(live: Live, productionOrderId: string): Point {
 export function tripOf(it: TimelineItem, { live, names, slots }: YardFacts): Trip | null {
   if (it.source !== "event" || it.publisher !== "WAREHOUSE") return null;
   const p = it.payload ?? {};
-  const key = `${it.time}|${it.type}`;
+  const key = `${it.event_id ?? it.time}|${it.type}`;  // events saved together share a time
   const doors = dockSlots(live.docks).doors;
   const item = String(p.item_id ?? ""), sku = names[item] ?? "goods";
   switch (it.type) {
     case "MaterialReceived": {
       const door = slots.find((s) => s.kind === "inbound" && s.label === sku)?.door ?? 0;
+      const depot = depotOfDelivery(live.suppliers, live.supplier_deliveries ?? [], String(p.leg_id ?? ""));
       return { key, kind: "receive", from: doorSpot(door, doors), to: rackOf(live, zoneOf(live, item)), load: `${qty(p.quantity)} ${sku}`,
-        truck: { door, dir: "in", label: "SUPPLY" } };
+        truck: depot ? { door, dir: "in", label: depot.name, from: truckPad(depot.spot), colour: depot.colour, supplier: depot.supplierId }
+          : { door, dir: "in", label: "SUPPLY" } };
     }
     case "MaterialIssuedToProduction": {
       const parts = (p.components as { item_id?: string; issued?: unknown }[] | undefined) ?? [];
@@ -107,11 +114,12 @@ export function planYard(yard: Yard, trips: Trip[], roads: Seg[], doors: number,
     const lens = r.map(routeLength), total = Math.max(1, lens.reduce((a, b) => a + b, 0));
     const ms = lens.map((l) => Math.max(300, ((tripMs - 2 * PAUSE_MS) * l) / total));
     let t = freeAt[f];
-    if (trip.truck?.dir === "in") {  // the supplier truck drives in and reverses into its door first
-      const door: Point = [doorX(trip.truck.door, doors), TRUCK_REAR_Z];
-      trucks.push({ key: trip.key, door: trip.truck.door, dir: "in", route: route(roads, SUPPLIER_ENTRY, door), t0: t, wait: 0, ms: TRUCK_MS,
-        label: trip.truck.label });
-      t += Math.max(0, TRUCK_MS - ms[0]);
+    if (trip.truck?.dir === "in") {  // the supplier truck drives from its depot (or the gate) and reverses into its door
+      const door: Point = [doorX(trip.truck.door, doors), TRUCK_REAR_Z], way = route(roads, trip.truck.from ?? SUPPLIER_ENTRY, door);
+      const drive = Math.min(MAX_TRUCK_MS, Math.max(TRUCK_MS, routeLength(way) / TRUCK_SPEED));
+      trucks.push({ key: trip.key, door: trip.truck.door, dir: "in", route: way, t0: t, wait: 0, ms: drive,
+        label: trip.truck.label, colour: trip.truck.colour, supplier: trip.truck.supplier });
+      t += Math.max(0, drive - ms[0]);
     }
     const legs: Leg[] = [
       { route: r[0], t0: t, ms: ms[0], load: null },
@@ -166,3 +174,6 @@ export function truckAt(run: TruckRun, now: number): Pose | null {
 
 /** Doors whose truck is driving right now: the scene hides the parked truck there meanwhile. */
 export const busyDoors = (trucks: TruckRun[], now: number) => new Set(trucks.filter((t) => truckAt(t, now)).map((t) => t.door));
+/** Suppliers whose truck is on its way right now: their depot shows no parked truck meanwhile. */
+export const busyDepots = (trucks: TruckRun[], now: number) =>
+  new Set(trucks.filter((t) => t.supplier && truckAt(t, now)).map((t) => t.supplier!));
