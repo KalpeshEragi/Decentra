@@ -4,7 +4,7 @@
 
 import { Html } from "@react-three/drei";
 import { ThreeEvent, useFrame } from "@react-three/fiber";
-import { createContext, ReactNode, useContext, useMemo, useRef } from "react";
+import { createContext, ReactNode, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import type { Layout } from "@/lib/city/cityLayout";
 import type { Selection } from "@/lib/city/detail";
@@ -53,14 +53,88 @@ export function useCity(): CityCtx {
   return c;
 }
 
+// ---- blocks --------------------------------------------------------------------------------------------------------
+// Most of the City is built from boxes that never move. Drawn one by one they were about 330 draws, and as many again
+// in the sun-shadow pass. Inside <StaticBlocks> (the scene root) every Block is one instance of a shared unit box in
+// one instanced mesh per material and shadow setting, so they cost a few draws. A Block keeps the selection of the
+// <Clickable> around it, so a click on it still selects the same thing. A Block that moves (a forklift's load) passes
+// `moving`: it stays an ordinary mesh.
+
+type BlockEntry = { matrix: THREE.Matrix4; mat: THREE.Material; shadow: boolean; sel: Selection | null };
+const BatchContext = createContext<{ add: (e: BlockEntry) => () => void } | null>(null);
+const SelContext = createContext<Selection | null>(null);
+const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
+
 /** A box standing on y (its bottom), centred on x/z. */
-export function Block({ x, z, w, d, h, y = 0, mat, rot = 0, shadow = true }: {
+export function Block({ x, z, w, d, h, y = 0, mat, rot = 0, shadow = true, moving = false }: {
   x: number; z: number; w: number; d: number; h: number; y?: number; mat: THREE.Material; rot?: number; shadow?: boolean;
+  moving?: boolean;
 }) {
+  const batch = useContext(BatchContext), sel = useContext(SelContext);
+  const anchor = useRef<THREE.Group>(null), entry = useRef<BlockEntry | null>(null);
+  const batched = !!batch && !moving;
+  useLayoutEffect(() => {
+    if (!batched || !anchor.current) return;
+    anchor.current.updateWorldMatrix(true, false);  // the parents never move: their transform is fixed now
+    entry.current = { matrix: anchor.current.matrixWorld.clone(), mat, shadow, sel };
+    return batch!.add(entry.current);
+  }, [batched, batch, x, z, w, d, h, y, mat, rot, shadow]);  // eslint-disable-line react-hooks/exhaustive-deps
+  if (entry.current) entry.current.sel = sel;  // a new but equal selection each render: no rebuild
+  if (batched) return <group ref={anchor} position={[x, y + h / 2, z]} rotation={[0, rot, 0]} scale={[w, h, d]} />;
   return (
     <mesh position={[x, y + h / 2, z]} rotation={[0, rot, 0]} material={mat} castShadow={shadow} receiveShadow>
       <boxGeometry args={[w, h, d]} />
     </mesh>
+  );
+}
+
+/** Draws every static Block inside it as instances (see above). Must sit at the scene root: instances use world
+ *  positions. */
+export function StaticBlocks({ children }: { children: ReactNode }) {
+  const entries = useRef(new Set<BlockEntry>());
+  const [version, setVersion] = useState(0);
+  const queued = useRef(false);
+  const api = useMemo(() => {
+    const changed = () => {  // many blocks mount at once: rebuild once, after them
+      if (queued.current) return;
+      queued.current = true;
+      queueMicrotask(() => { queued.current = false; setVersion((v) => v + 1); });
+    };
+    return { add: (e: BlockEntry) => { entries.current.add(e); changed(); return () => { entries.current.delete(e); changed(); }; } };
+  }, []);
+  const groups = useMemo(() => {
+    const by = new Map<string, BlockEntry[]>();
+    for (const e of entries.current) {
+      const key = `${e.mat.uuid}|${e.shadow}`;
+      by.set(key, [...(by.get(key) ?? []), e]);
+    }
+    return [...by.entries()];
+  }, [version]);  // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <BatchContext.Provider value={api}>
+      {children}
+      {groups.map(([key, list]) => <BlockInstances key={key} list={list} />)}
+    </BatchContext.Provider>
+  );
+}
+
+function BlockInstances({ list }: { list: BlockEntry[] }) {
+  const { select, hover } = useCity();
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const capacity = Math.max(8, 2 ** Math.ceil(Math.log2(list.length)));  // grows in steps, not on every new block
+  useLayoutEffect(() => {
+    const m = ref.current!;
+    list.forEach((e, i) => m.setMatrixAt(i, e.matrix));
+    m.count = list.length;
+    m.instanceMatrix.needsUpdate = true;
+    m.computeBoundingSphere();  // culling uses all instances
+  }, [list, capacity]);
+  const hit = (e: ThreeEvent<PointerEvent | MouseEvent>) => (e.instanceId === undefined ? null : list[e.instanceId]?.sel ?? null);
+  return (
+    <instancedMesh key={capacity} ref={ref} args={[UNIT_BOX, list[0].mat, capacity]} castShadow={list[0].shadow} receiveShadow
+      onClick={(e) => { const s = hit(e); if (s) { e.stopPropagation(); if (isClick(e)) select(s); } }}
+      onPointerMove={(e) => { const s = hit(e); if (s) { e.stopPropagation(); hover(true); } }}
+      onPointerOut={() => hover(false)} />
   );
 }
 
@@ -127,7 +201,7 @@ export function Clickable({ sel, children }: { sel: Selection; children: ReactNo
       onClick={(e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); if (isClick(e)) select(sel); }}
       onPointerOver={(e) => { e.stopPropagation(); hover(true); }}
       onPointerOut={() => hover(false)}>
-      {children}
+      <SelContext.Provider value={sel}>{children}</SelContext.Provider>
     </group>
   );
 }
