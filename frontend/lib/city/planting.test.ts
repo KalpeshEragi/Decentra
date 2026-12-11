@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { inRect, makeLayout, onRoad, PARKS, PLAZA, PLOTS } from "./cityLayout";
-import { campusPlants, lampSpots } from "./planting";
+import { campusPlants, countryOaks, lampSpots } from "./planting";
 import { connectionOf } from "./connection";
 
 describe("planting (FE-40, FE-42)", () => {
@@ -18,6 +18,15 @@ describe("planting (FE-40, FE-42)", () => {
     // the people gap of every office plot stays free (hedges and bushes included)
     for (const p of Object.values(PLOTS))
       expect(campus.some(({ x, z }) => Math.abs(x - p.gateX) < 3 && Math.abs(z - p.rect[3]) < 2.5)).toBe(false);
+  });
+
+  it("scatters oaks only outside the fence, and a growing City removes only the ones its new fence covers", () => {
+    const small = makeLayout(10), big = makeLayout(200), key = (p: { x: number; z: number }) => `${p.x},${p.z}`;
+    const before = countryOaks(small), after = new Set(countryOaks(big).map(key));
+    expect(before.length).toBeGreaterThan(50);
+    expect(before.every((p) => !inRect(p.x, p.z, small.city))).toBe(true);
+    const kept = before.filter((p) => !inRect(p.x, p.z, big.city, 8) && inRect(p.x, p.z, big.city, 240));
+    expect(kept.every((p) => after.has(key(p)))).toBe(true);  // never moved
   });
 
   it("plants the same trees on every load, and more lamps as the avenue grows", () => {
