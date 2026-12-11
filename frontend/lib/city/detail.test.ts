@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Live, TimelineItem } from "@/lib/api";
-import { detailFor, latestEvents, Selection, workersAt } from "./detail";
+import { detailFor, latestEvents, Selection, workersAt, workerTone } from "./detail";
 import { resolveMode } from "./timeOfDay";
 
 const live = {
@@ -10,11 +10,14 @@ const live = {
   stock: [{ item_id: "i1", sku: "MB", name: "Motherboard", type: "RAW", on_hand: "100", reserved: "30", held: "10" }],
   zones: [], docks: { inbound: [], outbound: [] }, orders: [], suppliers: [],
   workers: [
-    { code: "W1", name: "Ana", primary_skill: "SMT", secondary_skills: [], absent: false },
-    { code: "W2", name: "Bo", primary_skill: "ASSEMBLY", secondary_skills: [], absent: false },
-    { code: "W3", name: "Cy", primary_skill: "SMT", secondary_skills: [], absent: true },
+    { code: "W1", name: "Ana", primary_skill: "SMT", secondary_skills: [], absent: false, assignments: [] },
+    { code: "W2", name: "Bo", primary_skill: "ASSEMBLY", secondary_skills: [], absent: false, assignments: [] },
+    { code: "W3", name: "Cy", primary_skill: "SMT", secondary_skills: [], absent: true, assignments: [] },
+    { code: "W4", name: "Di", primary_skill: "SMT", secondary_skills: ["ASSEMBLY"], absent: false,  // covers assembly today
+      assignments: [{ production_order_id: "po-asm", skill: "ASSEMBLY", hours: "6" }] },
   ],
-  lines: [{ work_center: "SMT", machine_hours_free: "6", orders_today: [] }],
+  lines: [{ work_center: "SMT", machine_hours_free: "6", orders_today: [] },
+    { work_center: "ASM", machine_hours_free: "2", orders_today: [{ id: "po-asm", sku: "P", quantity: "10", status: "STARTED", quantity_completed: "0" }] }],
   negotiations_open: [{ session_id: "s1", case_id: "c1", starter: "PLANNING", owner: "HR", resource_type: "WORKFORCE", status: "OPEN", round: 2 }],
   customers: [{ id: "u1", name: "Acme", label: "Acme", created_at: "", has_open_order: true, open_orders: ["SO-1"], inquiry_count: 2,
     latest_inquiry: { id: "q1", stage: "QUOTED", created_at: "", product: "Laptop", quantity: "5" } }],
@@ -46,9 +49,10 @@ describe("detailFor", () => {
     expect(detailFor(sel("office", "SALES"), live, []).chip?.text).toBe("Idle");
   });
 
-  it("puts only present workers of the matching skill at a line", () => {
-    expect(workersAt("SMT", live.workers).map((w) => w.code)).toEqual(["W1"]);
-    expect(workersAt("ASM", live.workers).map((w) => w.code)).toEqual(["W2"]);
+  it("puts a worker HR assigned today at the line of that order, the others at their skill's line, absent ones nowhere", () => {
+    expect(workersAt("SMT", live).map((w) => w.code)).toEqual(["W1"]);
+    expect(workersAt("ASM", live).map((w) => w.code)).toEqual(["W2", "W4"]);
+    expect(live.workers.map(workerTone)).toEqual(["green", "green", "red", "blue"]);
   });
 });
 
