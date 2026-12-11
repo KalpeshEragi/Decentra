@@ -8,7 +8,8 @@ import { isPreview } from "./customerWalks";
 export type CityEvent = { key: string; type: string; publisher: string; time: string; subscribers: string[];
   text: string; payload: Record<string, unknown> };
 
-export const eventKey = (it: Pick<TimelineItem, "time" | "type" | "publisher">) => `${it.time}|${it.type}|${it.publisher}`;
+export const eventKey = (it: Pick<TimelineItem, "time" | "type" | "publisher" | "event_id">) =>
+  it.event_id ?? `${it.time}|${it.type}|${it.publisher}`;  // events saved together share a time
 
 /** The newest published events, newest first (the Town Square board, FE-37). */
 export function latestEvents(items: TimelineItem[], n: number): CityEvent[] {
@@ -45,11 +46,26 @@ export function toneOf(status: string): Tone {
   return "blue";
 }
 
-/** A worker stands at a line when the line's work center code starts their primary skill (SMT ↔ SMT, AS ↔ ASSEMBLY).
- *  A display rule only: the live data has no worker-to-line link yet (FE-28, issue 05). */
+/** A skill belongs to a line when the line's work center code starts it (SMT ↔ SMT, AS ↔ ASSEMBLY). */
 export const skillMatches = (skill: string, workCenter: string) => skill === workCenter || skill.startsWith(workCenter.slice(0, 2));
-export const workersAt = (workCenter: string, workers: Live["workers"]) =>
-  workers.filter((w) => !w.absent && skillMatches(w.primary_skill, workCenter));
+
+/** The line a present worker stands at (FE-28): assigned today by HR, the line running that production order today
+ *  (or else the line of the assigned skill); not assigned, the line of the primary skill. Absent: none. */
+export function workerLine(w: Live["workers"][number], lines: Live["lines"]): string | null {
+  if (w.absent) return null;
+  const a = w.assignments?.[0];
+  if (a) {
+    const running = lines.find((l) => l.orders_today.some((o) => o.id === a.production_order_id));
+    const bySkill = lines.find((l) => skillMatches(a.skill, l.work_center));
+    if (running || bySkill) return (running ?? bySkill)!.work_center;
+  }
+  return lines.find((l) => skillMatches(w.primary_skill, l.work_center))?.work_center ?? null;
+}
+export const workersAt = (workCenter: string, live: Pick<Live, "workers" | "lines">) =>
+  live.workers.filter((w) => workerLine(w, live.lines) === workCenter);
+/** A worker's pin (FE-28): red absent, blue assigned today, green present and free. */
+export const workerTone = (w: Live["workers"][number]): "red" | "blue" | "green" =>
+  w.absent ? "red" : w.assignments?.length ? "blue" : "green";
 
 /** What the backend reports for the selected element. */
 export function detailFor(sel: Selection, live: Live | null, events: CityEvent[]): Detail {
@@ -144,7 +160,7 @@ export function detailFor(sel: Selection, live: Live | null, events: CityEvent[]
     case "line": {
       const l = live.lines.find((x) => x.work_center === sel.id);
       if (!l) return { eyebrow: "Production line", title: sel.label, rows: [], note: "No longer in the live line list." };
-      const staff = workersAt(l.work_center, live.workers);
+      const staff = workersAt(l.work_center, live);
       return { eyebrow: "Production line · Planning's capacity", title: `Line ${l.work_center}`,
         chip: { text: l.orders_today.length ? `${plural(l.orders_today.length, "order")} today` : "Idle", tone: l.orders_today.length ? "blue" : "grey" },
         rows: [["Machine hours free", fmt(l.machine_hours_free)], ["Workers here", staff.map((w) => w.name).join(", ") || "—"]],
@@ -153,8 +169,12 @@ export function detailFor(sel: Selection, live: Live | null, events: CityEvent[]
     case "worker": {
       const w = live.workers.find((x) => x.code === sel.id);
       if (!w) return { eyebrow: "Worker", title: sel.label, rows: [], note: "No longer in HR's worker list." };
-      return { eyebrow: "Worker · HR", title: w.name, chip: { text: w.absent ? "Absent" : "Present", tone: w.absent ? "red" : "green" },
-        rows: [["Code", w.code], ["Primary skill", words(w.primary_skill)], ["Other skills", w.secondary_skills.map(words).join(", ") || "—"]] };
+      const tone = workerTone(w), today = w.assignments ?? [];
+      return { eyebrow: "Worker · HR", title: w.name,
+        chip: { text: tone === "red" ? "Absent" : tone === "blue" ? "Assigned today" : "Present, free today", tone },
+        rows: [["Code", w.code], ["Primary skill", words(w.primary_skill)], ["Other skills", w.secondary_skills.map(words).join(", ") || "—"],
+          ["Line today", workerLine(w, live.lines) ?? "—"]],
+        list: today.map((a) => ({ left: `${words(a.skill)} · order ${a.production_order_id.slice(0, 8)}`, right: `${fmt(a.hours)} h` })) };
     }
     case "negotiation": {
       const g = live.negotiations_open.find((x) => x.session_id === sel.id);
