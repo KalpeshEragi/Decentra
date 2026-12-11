@@ -1,9 +1,11 @@
-// Event visits: when a published event is delivered, each subscribing agent walks from its office to the nearest
-// park, stands on the round lawn in its middle reading the event on the Town Square board for a few seconds, walks to
-// the publisher's office, stays briefly, and walks home. Real data only: the event and its subscribers come from the
-// timeline (FE-12). The visit is a picture of the subscriber taking note of the publisher's news, not a negotiation:
-// real negotiations walk with an envelope (messengers.ts). Pure: the same roads, events and clock give the same walks.
+// Event visits: when an event is really handed to a subscribing agent (its delivery record, FE-17; not when the event
+// is published), that agent walks from its office to the nearest park, stands on the round lawn in its middle reading
+// the event on the Town Square board for a few seconds, walks to the publisher's office, stays briefly, and walks home
+// (FE-12: real data only). The visit is a picture of the subscriber taking note of the publisher's news, not a
+// negotiation: real negotiations walk with an envelope (messengers.ts). Pure: the same roads, deliveries and clock give
+// the same walks.
 
+import type { Handed } from "../api";
 import { PARKS, Point, Rect, routeLength, Seg } from "./cityLayout";
 import { pointAlong, WALK_SPEED } from "./customerWalks";
 import { officeExit, officeRoute } from "./messengers";
@@ -67,6 +69,10 @@ export function visitLegs(roads: Seg[], who: string, publisher: string): Leg[] {
   return [...legs, walk("toPublisher", there), stay("visiting", at, VISIT_MS, [px, pz]),
     walk("home", [at, ...officeRoute(roads, publisher, who).slice(1)])];
 }
+
+/** One poll's deliveries as visits to make, in delivery order. The day start goes to everyone and is not news. */
+export const toVisits = (handed: Handed[]): Delivery[] => handed.filter((h) => h.type !== "SimulatedDayStarted")
+  .map((h) => ({ key: `${h.event_id}:${h.subscriber}`, who: h.subscriber, event: h.type, publisher: h.publisher }));
 
 /** Add one poll's deliveries to the visits under way (those that ended are dropped). Each agent goes once per poll,
  *  for the latest event it received (`more` counts the others); an agent still out goes again after it is back.
