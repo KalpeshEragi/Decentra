@@ -10,13 +10,14 @@ import { Html, QuadraticBezierLine } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import type { Live } from "@/lib/api";
+import type { Handed, Live } from "@/lib/api";
 import { agent } from "@/lib/agents";
 import type { Act } from "@/lib/city/activity";
 import type { Layout } from "@/lib/city/cityLayout";
 import { addWalks, Customer, dropEnded, inquiryWords, newInquiries, Walk, walkState } from "@/lib/city/customerWalks";
 import { EMPTY_YARD, forkliftAt, planYard, Trip, tripOf, truckAt, TruckRun, Yard } from "@/lib/city/forklifts";
-import { addVisits, Delivery, Visit, visitAt } from "@/lib/city/eventVisits";
+import { DEPOT_ROADS } from "@/lib/city/depots";
+import { addVisits, toVisits, Visit, visitAt } from "@/lib/city/eventVisits";
 import { addMessengers, Messenger, messengerAt } from "@/lib/city/messengers";
 import { DockSlot, dockSlots } from "@/lib/city/siteRules";
 import { officeAt } from "@/lib/city/sites";
@@ -31,13 +32,14 @@ import { Pallet, Truck } from "./warehouse";
 // ---- state ----------------------------------------------------------------------------------------------------------
 
 /** The moving things' state. `onFresh` takes the new feed lines of one poll (already past the page-load baseline). */
-export function useMotion(live: Live | null, residents: Customer[], layout: Layout, names: Record<string, string>, preview: boolean) {
+export function useMotion(live: Live | null, handed: { items: Handed[] }, residents: Customer[], layout: Layout,
+  names: Record<string, string>, preview: boolean) {
   const [walks, setWalks] = useState<Walk[]>([]);
   const [messengers, setMessengers] = useState<Messenger[]>([]);
   const [visits, setVisits] = useState<Visit[]>([]);
   const [yard, setYard] = useState<Yard>(EMPTY_YARD);
   const [away, setAway] = useState<Set<number>>(() => new Set());
-  const roads = useMemo(() => [...layout.roads, ...YARD_ROADS], [layout.roads]);
+  const roads = useMemo(() => [...layout.roads, ...YARD_ROADS, ...DEPOT_ROADS], [layout.roads]);
 
   // dock doors seen lately: a dispatched shipment has already left the snapshot that reports it
   const doorsSeen = useRef(new Map<string, DockSlot>());
@@ -56,15 +58,18 @@ export function useMotion(live: Live | null, residents: Customer[], layout: Layo
     if (arrivals.length) setWalks((old) => addWalks(old, arrivals, layout.houses, performance.now()));
   }, [live, residents, layout.houses, preview]);
 
+  // an event really handed to an agent (FE-17): that agent walks to the park to read it, then to the publisher
+  useEffect(() => {
+    const deliveries = toVisits(handed.items);
+    if (deliveries.length) setVisits((old) => addVisits(old, deliveries, roads, performance.now()));
+  }, [handed, roads]);
+
   const onFresh = useCallback((fresh: Act[]) => {
     if (!live || !fresh.length) return;
     const now = performance.now();
     const talks = fresh.filter((a) => a.kind === "talk" && a.to)
       .map((a) => ({ key: a.key, from: a.who, to: a.to!, label: a.bubble ?? "message" }));
     if (talks.length) setMessengers((old) => addMessengers(old, talks, roads, now));
-    const deliveries: Delivery[] = fresh.filter((a) => a.kind === "event" && a.tone !== "grey")
-      .flatMap((a) => (a.item.subscribers ?? []).map((who) => ({ key: a.key, who, event: a.item.type ?? "event", publisher: a.who })));
-    if (deliveries.length) setVisits((old) => addVisits(old, deliveries, roads, now));
     const current = dockSlots(live.docks).slots;
     const slots = [...current, ...[...doorsSeen.current.values()].filter((s) => !current.some((c) => c.kind === s.kind && c.id === s.id))];
     const trips = fresh.map((a) => tripOf(a.item, { live, names, slots })).filter((t): t is Trip => !!t);
@@ -243,7 +248,7 @@ function MovingTruck({ run }: { run: TruckRun }) {
     g.current.position.set(s.x, 0, s.z);
     g.current.rotation.y = s.heading;
   });
-  return <group ref={g} visible={false}><Truck at={[0, 0, 0]} rot={0} label={run.label} lit /></group>;
+  return <group ref={g} visible={false}><Truck at={[0, 0, 0]} rot={0} label={run.label} colour={run.colour} lit /></group>;
 }
 
 /** The three forklifts: driving their trips with the real goods on the forks, otherwise at the charging bay (FE-52). */
@@ -270,7 +275,7 @@ function LiveForklift({ f, legs }: { f: number; legs: Yard["fleet"][number] }) {
       <Forklift ref={g} lit={driving}>
         {load && <>
           <Pallet size={0.55} />
-          <Block x={0} z={0} w={1.7} d={1.7} h={1.3} y={0.2} mat={kit.box} />
+          <Block x={0} z={0} w={1.7} d={1.7} h={1.3} y={0.2} mat={kit.box} moving />
           <RideTag y={3.2} maxDist={300}>{load}</RideTag>
         </>}
       </Forklift>
