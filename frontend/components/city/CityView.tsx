@@ -36,12 +36,13 @@ import { CityCanvas } from "./CityCanvas";
 import { DetailCard } from "./DetailCard";
 import { FactorySite } from "./factory";
 import { AgentRail, CityTopBar, KpiStrip, Panel, Toast, Toasts } from "./hud";
-import { CityContext, CityCtx, isClick, makeKit } from "./kit";
+import { CityContext, CityCtx, isClick, makeKit, StaticBlocks } from "./kit";
 import { CityFence, Ground, Lamps, Plants, PlotFences, Roads } from "./landscape";
 import { ModelSlot, VehicleLights } from "./models";
 import { PeopleNightGlow, PeopleWarmup } from "./people";
 import { TimeOfDay } from "./lighting";
 import { ContactShadows } from "./contact";
+import { SupplierDepots } from "./depots";
 import { DepotYards, Pulse, PULSE_MS, Pulses, SelectionMark } from "./marks";
 import { LiveForklifts, Messengers, MovingTrucks, NegotiationArcs, useMotion, Visitors, Walkers } from "./movers";
 import { Neighbourhood } from "./neighbourhood";
@@ -74,7 +75,7 @@ function preselect(q: string, live: LiveSnapshot): Selection | null {
 
 export function CityView() {
   const params = useSearchParams();
-  const { live, items, error, updatedAt, caughtUp, refresh, reset } = useLive();
+  const { live, items, handed, error, updatedAt, caughtUp, refresh, reset } = useLive();
   const events = useMemo(() => latestEvents(items, BOARD_EVENTS), [items]);
   const [mode, setMode] = useState<TimeMode>(() => parseTimeMode(params.get("time")) ?? "AUTO");
   const [cmd, setCmd] = useState<CamCmd | null>(null);
@@ -150,7 +151,7 @@ export function CityView() {
   const views = useMemo(() => agentViews(live, items), [live, items]);
   const incidents = useMemo(() => findIncidents(items, live), [items, live]);
   const comparisons = useMemo(() => planComparisons(items, live), [items, live]);
-  const motion = useMotion(live, residents, layout, names, !!preview);
+  const motion = useMotion(live, handed, residents, layout, names, !!preview);
   const { onFresh } = motion;
 
   // -- new actions → toasts and pulse rings (FE-39). The baseline is the backlog read when caughtUp turns true,
@@ -208,7 +209,7 @@ export function CityView() {
   return (
     <div className="city">
       <CityCanvas onMissed={() => setSel(null)}>
-        <CityContext.Provider value={ctx}>
+        <CityContext.Provider value={ctx}><StaticBlocks>
           <TimeOfDay mode={mode} focus={focus} />
           <CameraRig cmd={cmd} focus={focus} bounds={layout.city} down={down} angleOut={angle} />
           {/* scenery: clicking it clears the selection like clicking empty sky (buildings stop the click first);
@@ -235,10 +236,11 @@ export function CityView() {
           <MovingTrucks trucks={motion.yard.trucks} />
           <LiveForklifts yard={motion.yard} />
           <DepotYards suppliers={live?.suppliers.length ?? 0} />
+          <SupplierDepots live={live} trucks={motion.yard.trucks} />
           <Pulses pulses={pulses} />
           {sel && <SelectionMark sel={sel} />}
           {showFps && <FpsProbe out={fps} />}
-        </CityContext.Provider>
+        </StaticBlocks></CityContext.Provider>
       </CityCanvas>
 
       <CityTopBar live={live} link={link} site={site}
