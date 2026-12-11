@@ -14,6 +14,7 @@ from app.models.core import Item
 from app.negotiation.models import Session as NegotiationSession
 from app.observability.models import LlmCall
 from app.planning_agent import reads as planning
+from app.purchasing_agent import reads as purchasing
 from app.sales_agent import reads as sales
 from app.simulation.clock import current_hour, get_clock, shift
 from app.simulation.models import Run
@@ -79,7 +80,20 @@ def live(db: Session) -> dict:
                       for number, c in enumerate(sales.customers(db), start=1)],
         "suppliers": [{"id": str(s.id), "name": s.name}  # every supplier, creation order (FE-33)
                       for s in supplier_service.all_suppliers(db)],
+        "supplier_deliveries": _supplier_deliveries(db, day),
     }
+
+
+def _supplier_deliveries(db: Session, day: date) -> list[dict]:
+    """Committed supplier deliveries from yesterday on, each with its state for the depot pins (FE-27): RECEIVED
+    (Warehouse), DELAYED (a `SupplierDeliveryDelayed` was published for it) or COMMITTED."""
+    found = purchasing.committed_deliveries(db, day - timedelta(days=1))
+    ids = [d["leg_id"] for d in found]
+    received = warehouse.received_deliveries(db, ids)
+    delayed = set(db.scalars(select(Event.entity_id).where(
+        Event.event_type == "SupplierDeliveryDelayed", Event.entity_id.in_(ids)))) if ids else set()
+    return [{**d, "state": "RECEIVED" if d["leg_id"] in received else "DELAYED" if d["leg_id"] in delayed
+             else "COMMITTED"} for d in found]
 
 
 def _line(db: Session, work_center: str, day: date, orders: list[dict], items: dict) -> dict:
