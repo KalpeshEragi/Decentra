@@ -16,15 +16,18 @@ The MRPII City control panel (FE-7..FE-47), opened at `/city` (FE-51). Rebuilt f
 | `square.tsx` | Town Square: the four-sided event board (newest event large, recent rows, ticker; NEW only for events arriving while watching), red steps, planters (their bushes are planted with the rest). |
 | `offices.tsx` | The Sales, Planning, Purchasing and HR offices, each its own structure, with the agent's character. |
 | `warehouse.tsx` | Warehouse Site: hall, dock doors with a truck (model) per pending delivery or shipment (hidden while that door's truck is driving), Warehouse and Inventory offices, zone racks, stock on model pallets, the yard lanes and the forklift charging bay. Positions from `lib/city/yard.ts`. |
-| `movers.tsx` | Movement on real data only: `useMotion` (state), customer owners walking to Sales on an inquiry, negotiation messengers with envelope and bubble plus the dashed arc of each open negotiation (FE-23), event visitors (subscriber reads the event in a park, visits the publisher, goes home; no envelope), dock trucks and the three live forklifts carrying the event's goods (FE-52). |
+| `movers.tsx` | Movement on real data only: `useMotion` (state), customer owners walking to Sales on an inquiry, negotiation messengers with envelope and bubble plus the dashed arc of each open negotiation (FE-23), event visitors (an agent the event channel really handed an event to reads it in a park, visits the publisher, goes home; no envelope; FE-17), dock trucks and the three live forklifts carrying the event's goods (FE-52). |
 | `forklift.tsx` | One forklift (grab3d model) with a load slot on its forks; the trips only move it. |
 | `people.tsx` | People models: the standing pose baked once (rest pose, arms lowered) for agents, workers and owners (instanced crowds), and walkers / messengers playing the walk clip; everyone glows softly while the street lamps are on. |
 | `models.tsx` | The model-pack models (ADR-004, FE-50) in `public/models/`: loading, shared parts, tinted copies, vehicle head- and taillights with a beam on the ground (`VehicleLights`), `ModelSlot` (a model that fails draws nothing, the City runs on). Rebuild them with `npm run models`. |
 | `factory.tsx` | Factory Site: open hall, one line per work center with its light, HR's workers (man / woman model in a hard hat) at their lines, absent ones faded at HR. |
 | `neighbourhood.tsx` | Customer houses (8 instanced designs), lit while an order is open, owners at the door (full model near the camera, light copy elsewhere), labels by zoom. |
-| `marks.tsx` | The selection ring, the pulse rings of new actions (FE-39) and the supplier depot yard names (one depot per supplier is issue 03). |
+| `marks.tsx` | The selection ring, the pulse rings of new actions (FE-39) and the supplier depot yard names. |
+| `depots.tsx` | One depot per supplier (FE-27, FE-44): shed with the supplier's name and colour, its truck (hidden while it drives a real delivery to the warehouse), crates of the goods it has on the way, the pin of its deliveries; the yard lanes. |
 | `DetailCard.tsx` | The selected element's detail card. |
-| `kit.tsx` | Palette, shared materials, the City context and primitives: `DECAL` (depth offset for surfaces lying on others, against flicker), block, window facade, click target (`isClick` ignores drags), tag, sign, pin, an agent's person (Businessman model on a disc of the agent's colour). |
+| `kit.tsx` | Palette, shared materials, the City context and primitives: `DECAL` (depth offset for surfaces lying on others, against flicker), block (static blocks drawn as instances of one
+box per material through `StaticBlocks` at the scene root, about 330 boxes in a few draws; a click on one still selects
+its `Clickable`; `moving` keeps a block an ordinary mesh), window facade, click target (`isClick` ignores drags), tag, sign, pin, an agent's person (Businessman model on a disc of the agent's colour). |
 | `city.css` | Styles, all prefixed `city-`. |
 
 Built so far: slices 2–8 of issue 06 (the City shell, the buildings, click-for-detail, the screen layout with run controls, movement along the roads, models: forklift, truck, pallet, street light, people, nature; contact shadows and night bloom; fps measured in slice 8, see the issue).
