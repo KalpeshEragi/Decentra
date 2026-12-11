@@ -1,8 +1,7 @@
 "use client";
-// The classic Decentra control panel (now at /classic; the City is the home page, FE-51): top bar, the 3D factory with
-// floating cards, and the agent conversation.
+// The classic Decentra control panel (now at /classic; the City is the home page, FE-51): top bar, the cards and the
+// agent conversation. Its old 3D factory was removed once the developer approved the City (FE-51).
 
-import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
 import { AgentChat } from "@/components/AgentChat";
 import { CustomersPanel } from "@/components/CustomersPanel";
@@ -20,9 +19,6 @@ import { TopBar } from "@/components/TopBar";
 import { OrderStoryView } from "@/components/story/OrderStoryView";
 import { useLive } from "@/lib/useLive";
 
-// WebGL runs in the browser only.
-const FactoryScene = dynamic(() => import("@/components/scene/FactoryScene").then((m) => m.FactoryScene), { ssr: false });
-
 export default function Page() {
   const { live, items, error, refresh, reset } = useLive();
   const [selection, setSelection] = useState<Selection>(null);
@@ -38,7 +34,7 @@ export default function Page() {
   const incidents = useMemo(() => findIncidents(items, live), [items, live]);
   const comparisons = useMemo(() => planComparisons(items, live), [items, live]);
   const names = useMemo(() => Object.fromEntries((live?.stock ?? []).map((s) => [s.item_id, s.sku])), [live]);
-  // The agents of the newest disruption are marked on the board and in the 3D town until it is fully resolved.
+  // The agents of the newest disruption are marked on the board until it is fully resolved.
   const latest = incidents[incidents.length - 1];
   const involved = useMemo(() => {
     if (!latest) return {};
@@ -57,7 +53,6 @@ export default function Page() {
               onReport={(runId) => setReport({ runId })} />
       <div className="main">
         <div className="stage">
-          <FactoryScene live={live} items={items} onSelect={setSelection} involved={involved} onAgent={setAgentOpen} />
           <Cockpit live={live} incidents={incidents} comparisons={comparisons}
                    onIncidents={() => setView((v) => (v === "incidents" ? null : "incidents"))}
                    onPlans={() => setView((v) => (v === "plans" ? null : "plans"))} />
