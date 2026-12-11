@@ -60,6 +60,10 @@ def test_absence_is_covered_by_moving_a_worker_then_overtime_then_at_risk(sessio
         assert sorted((a["worker"], a["hours"], a["status"]) for a in reads.assignments_for(db, "PO-1")) == [
             ("A1", "8", "REASSIGNED"), ("A2", "8", "PLANNED"), ("M1", "8", "PLANNED")]
         assert db.scalar(select(Commitment.status)) == "ACTIVE"
+        # the observer's view of that day (FE-28): Mira works on PO-1 in assembly, A1 is absent with no work left
+        workers = {w["code"]: w for w in reads.workers(db, day)}
+        assert workers["M1"]["assignments"] == [{"production_order_id": "PO-1", "skill": "ASSEMBLY", "hours": "8"}]
+        assert (workers["A1"]["absent"], workers["A1"]["assignments"]) == (True, [])
 
     with session_factory() as db:  # Mira is absent too: overtime for Ben (max 2 h a day) and 6 h stay uncovered
         hr.record_absence(db, "ABS-2", "M1", day, day)
